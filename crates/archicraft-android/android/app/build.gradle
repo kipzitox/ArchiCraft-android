@@ -1,0 +1,78 @@
+plugins {
+    id("com.android.application")
+}
+
+android {
+    namespace = "com.archicraft"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.archicraft"
+        minSdk = 28
+        targetSdk = 34
+        versionCode = 1
+        versionName = "0.1.0"
+        // Only 64-bit ARM is built by cargo-ndk (see scripts/build-android):
+        // package just that ABI so the APK cannot ship a stray library.
+        ndk { abiFilters += "arm64-v8a" }
+    }
+
+    // Release signing. `scripts/build-android` points ARCHICRAFT_KEYSTORE at a
+    // local keystore it creates once (never committed); without it the release
+    // APK comes out unsigned and cannot be installed, so only the debug build
+    // type (signed with the Android debug key) is usable.
+    def keystorePath = System.getenv("ARCHICRAFT_KEYSTORE")
+    def keystorePassword = System.getenv("ARCHICRAFT_KEYSTORE_PASSWORD")
+    def keystoreAlias = System.getenv("ARCHICRAFT_KEY_ALIAS") ?: "archicraft"
+
+    signingConfigs {
+        release {
+            if (keystorePath != null && keystorePassword != null) {
+                storeFile = file(keystorePath)
+                storePassword = keystorePassword
+                keyAlias = keystoreAlias
+                keyPassword = System.getenv("ARCHICRAFT_KEY_PASSWORD") ?: keystorePassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            if (keystorePath != null && keystorePassword != null) {
+                signingConfig = signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        named("main") {
+            // cargo ndk writes libarchicraft_android.so here.
+            jniLibs.srcDirs("src/main/jniLibs")
+        }
+    }
+
+    packaging {
+        jniLibs { useLegacyPackaging = false }
+    }
+}
+
+// Kotlin >=1.8 merges jdk7/jdk8 into kotlin-stdlib; drop the empty legacy jars
+// to avoid duplicate-class errors from AndroidX pulling older versions.
+configurations.all {
+    exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib-jdk7"
+    exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib-jdk8"
+}
+
+dependencies {
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.core:core-ktx:1.13.1")
+    // GameActivity backend required by winit/android-activity + eframe.
+    implementation("androidx.games:games-activity:3.0.5")
+}
+

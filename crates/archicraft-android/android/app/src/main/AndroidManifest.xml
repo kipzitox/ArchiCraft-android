@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- ArchiCraft is offline; INTERNET is not required for the app itself. -->
+    <application
+        android:label="ArchiCraft"
+        android:theme="@style/Theme.ArchiCraft"
+        android:hardwareAccelerated="true"
+        android:largeHeap="true"
+        android:resizeableActivity="true"
+        android:supportsPictureInPicture="false">
+        <activity
+            android:name=".ArchiCraftActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="unspecified"
+            android:configChanges="orientation|keyboard|keyboardHidden|navigation|screenSize|screenLayout|smallestScreenSize|density|layoutDirection|uiMode|fontScale|locale"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
+            android:label="ArchiCraft">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Open .ifcx projects (Android "Open with" / share). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="*/*" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\\.ifcx" />
+            </intent-filter>
+        </activity>
+
+        <!-- Native library name produced by cargo-ndk (crate `archicraft_android`). -->
+        <meta-data android:name="android.app.lib_name" android:value="archicraft_android" />
+    </application>
+</manifest>

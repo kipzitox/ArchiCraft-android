@@ -5,6 +5,8 @@ aho-corasick 1.1.5
 alloca 0.4.0
 android-activity 0.6.1
 android-properties 0.2.2
+android_log-sys 0.3.2
+android_logger 0.15.1
 android_system_properties 0.1.6
 anes 0.1.6
 anstyle 1.0.14
@@ -33,6 +35,7 @@ data-encoding 2.11.1
 egui_glow 0.36.2
 egui_kittest 0.36.2
 email_address 0.2.9
+env_filter 0.1.4
 fancy-regex 0.19.2
 find-msvc-tools 0.1.14
 fluent-uri 0.4.1

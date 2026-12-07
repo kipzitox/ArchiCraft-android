@@ -1,0 +1,4 @@
+// Top-level build file. AGP version matches artcraft-android's generated projects.
+plugins {
+    id("com.android.application") version "8.7.3" apply false
+}

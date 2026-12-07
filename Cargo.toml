@@ -5,6 +5,7 @@ members = [
     "crates/archicraft-geometry",
     "crates/archicraft-ifcx",
     "crates/archicraft-app",
+    "crates/archicraft-android",
 ]
 # The cargo-fuzz targets are their own workspace on a nightly toolchain (docs/testing.md).
 exclude = ["fuzz"]

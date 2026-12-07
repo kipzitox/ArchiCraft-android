@@ -31,7 +31,6 @@ egui_extras.workspace = true
 egui_tiles.workspace = true
 fluent-bundle.workspace = true
 fluent-syntax.workspace = true
-rfd.workspace = true
 rstar.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -42,6 +41,11 @@ unic-langid.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
+
+# Native file dialogs on desktop; Android uses its own document handling
+# (Storage Access Framework) instead of rfd (see crates/archicraft-android).
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rfd.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation.workspace = true

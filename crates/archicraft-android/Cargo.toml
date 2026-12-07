@@ -1,0 +1,41 @@
+# Android application shell for ArchiCraft (eframe/egui + wgpu on Android).
+#
+# Reuses the desktop app unchanged: `archicraft-app` plus its headless crates
+# (`archicraft-model`, `archicraft-geometry`, `archicraft-ifcx`) are Rust-only
+# and portable; this crate only provides the Android `android_main` entry point,
+# Android logging, app-private data directories, and Android file handling.
+# Built as a `cdylib` named `libarchicraft_android.so`.
+#
+# Follows the pattern of artcraft-android (docs: adapters). Build:
+#   cargo ndk -t arm64-v8a -o <jniLibs> build -p archicraft-android --release
+[package]
+name = "archicraft-android"
+description = "ArchiCraft Android application (eframe/egui/wgpu)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "archicraft_android"
+crate-type = ["cdylib"]
+
+[dependencies]
+archicraft-app = { path = "../archicraft-app" }
+
+# Android is the only target this shell runs on; harmless on host `cargo check`.
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6", default-features = false, features = ["game-activity"] }
+android_logger = "0.15"
+log = "0.4"
+# JNI bridge to the Activity's Storage Access Framework methods.
+jni = "0.22"
+serde_json.workspace = true
+# GameActivity backend for winit; matches winit's android-activity 0.6.
+eframe = { workspace = true, features = ["android-game-activity"] }
+egui.workspace = true
+
+[lints]
+workspace = true

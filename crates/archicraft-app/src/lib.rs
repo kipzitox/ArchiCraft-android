@@ -1,6 +1,8 @@
 //! The ArchiCraft desktop application: a native window with plan and 3D
 //! views, built with eframe/egui and wgpu (technology choices R8).
 
+#[cfg(target_os = "android")]
+pub mod android_files;
 pub mod app;
 pub mod commands;
 pub mod document;

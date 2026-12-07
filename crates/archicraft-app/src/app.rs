@@ -117,7 +117,21 @@ pub struct ArchiCraftApp {
     /// When set, the save dialog answers from here instead of opening the
     /// native dialog (tests).
     save_dialog: Option<SaveDialogStub>,
+    /// Android only: the shell's Storage Access Framework operations,
+    /// injected by `crates/archicraft-android` before the first frame.
+    #[cfg(target_os = "android")]
+    android_files: Option<std::sync::Arc<dyn crate::android_files::AndroidFileOps>>,
+    /// Android only: the system picker the application is waiting for.
+    #[cfg(target_os = "android")]
+    android_pick: Option<AndroidPick>,
     _log: Arc<RecentLog>,
+}
+
+/// Android: which system picker the application is waiting for.
+#[cfg(target_os = "android")]
+enum AndroidPick {
+    Open,
+    Save,
 }
 
 /// The save dialog's stand-in in tests: the path it answers and how often it
@@ -195,6 +209,10 @@ impl ArchiCraftApp {
             file_size_limit: None,
             recorder: None,
             save_dialog: None,
+            #[cfg(target_os = "android")]
+            android_files: None,
+            #[cfg(target_os = "android")]
+            android_pick: None,
             _log: log,
         };
         if let Some(path) = open {
@@ -206,6 +224,14 @@ impl ArchiCraftApp {
     /// The workspace, for tests.
     pub fn workspace(&mut self) -> &mut Workspace {
         &mut self.ws
+    }
+
+    /// Android: hands the shell's Storage Access Framework operations to the
+    /// application. Called once by `crates/archicraft-android` before the
+    /// first frame; on desktop this method does not exist.
+    #[cfg(target_os = "android")]
+    pub fn set_android_files(&mut self, ops: std::sync::Arc<dyn crate::android_files::AndroidFileOps>) {
+        self.android_files = Some(ops);
     }
 
     /// The autosaves written so far, after waiting up to `timeout` for the
@@ -338,15 +364,7 @@ impl ArchiCraftApp {
                         stub.asked += 1;
                         stub.answer.clone()
                     }
-                    None => {
-                        let mut dialog = rfd::FileDialog::new()
-                            .add_filter(tr!("file-filter-ifcx"), IFCX_EXTENSIONS)
-                            .set_file_name(format!("{}.{}", self.ws.doc.project.info.name, IFCX_EXTENSIONS[0]));
-                        if let Some(dir) = self.ws.doc.path.as_ref().and_then(|p| p.parent()) {
-                            dialog = dialog.set_directory(dir);
-                        }
-                        dialog.save_file()
-                    }
+                    None => self.ask_save_path(),
                 };
                 match answer {
                     Some(p) => with_ifcx_extension(p),
@@ -355,6 +373,126 @@ impl ArchiCraftApp {
             }
         };
         self.save_to(&path)
+    }
+
+    /// Asks where to save. Native dialog on desktop; on Android the system
+    /// save picker (Storage Access Framework), whose staged answer arrives
+    /// through [`Self::poll_android_files`] — so this returns `None` while
+    /// the picker is open and the save completes when it answers.
+    fn ask_save_path(&mut self) -> Option<PathBuf> {
+        #[cfg(not(target_os = "android"))]
+        {
+            let mut dialog = rfd::FileDialog::new()
+                .add_filter(tr!("file-filter-ifcx"), IFCX_EXTENSIONS)
+                .set_file_name(format!("{}.{}", self.ws.doc.project.info.name, IFCX_EXTENSIONS[0]));
+            if let Some(dir) = self.ws.doc.path.as_ref().and_then(|p| p.parent()) {
+                dialog = dialog.set_directory(dir);
+            }
+            dialog.save_file()
+        }
+        #[cfg(target_os = "android")]
+        {
+            if self.android_pick.is_some() {
+                return None;
+            }
+            let name = format!("{}.{}", self.ws.doc.project.info.name, IFCX_EXTENSIONS[0]);
+            match &self.android_files {
+                Some(ops) => {
+                    if ops.request_save(&name) {
+                        self.android_pick = Some(AndroidPick::Save);
+                    } else {
+                        tracing::warn!("the Android save picker could not be started");
+                    }
+                    None
+                }
+                None => {
+                    // No shell injected (tests): the app's own projects folder.
+                    let dir = self.dirs.root().join("projects");
+                    let _ = std::fs::create_dir_all(&dir);
+                    let safe: String = name
+                        .chars()
+                        .map(|c| {
+                            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') {
+                                c
+                            } else {
+                                '_'
+                            }
+                        })
+                        .collect();
+                    Some(with_ifcx_extension(dir.join(safe)))
+                }
+            }
+        }
+    }
+
+    /// Asks which project to open. Native dialog on desktop; on Android the
+    /// system open picker (Storage Access Framework), whose staged answer
+    /// arrives through [`Self::poll_android_files`] — so this returns `None`
+    /// while the picker is open and the document opens when it answers.
+    fn pick_open_path(&mut self) -> Option<PathBuf> {
+        #[cfg(not(target_os = "android"))]
+        {
+            rfd::FileDialog::new()
+                .add_filter(tr!("file-filter-ifcx"), IFCX_EXTENSIONS)
+                .pick_file()
+        }
+        #[cfg(target_os = "android")]
+        {
+            if self.android_pick.is_some() {
+                return None;
+            }
+            match &self.android_files {
+                Some(ops) => {
+                    if ops.request_open() {
+                        self.android_pick = Some(AndroidPick::Open);
+                    } else {
+                        tracing::warn!("the Android open picker could not be started");
+                    }
+                }
+                None => tracing::warn!("no Android file bridge injected; cannot open a document"),
+            }
+            None
+        }
+    }
+
+    /// Android: takes the answers of the system file pickers and of the
+    /// documents the system handed the app, once per frame.
+    #[cfg(target_os = "android")]
+    fn poll_android_files(&mut self, ctx: &egui::Context) {
+        use crate::android_files::PickResult;
+        let Some(ops) = self.android_files.clone() else {
+            return;
+        };
+        while let Some(result) = ops.poll() {
+            match result {
+                PickResult::Open(path) => {
+                    self.android_pick = None;
+                    self.open_path(&path);
+                }
+                PickResult::Save(path) => {
+                    self.android_pick = None;
+                    self.save_to(&path);
+                }
+                PickResult::Cancelled => self.android_pick = None,
+                PickResult::Failed { save, reason } => {
+                    self.android_pick = None;
+                    tracing::warn!("the Android file picker failed: {reason}");
+                    if save {
+                        self.message(tr!("modal-not-saved-title"), reason);
+                    } else {
+                        self.message(tr!("modal-cannot-open-title"), reason);
+                    }
+                }
+            }
+        }
+        while let Some(path) = ops.intent_poll() {
+            self.open_path(&path);
+        }
+        if self.android_pick.is_some() {
+            // The frame loop sleeps when nothing asks for a frame; keep them
+            // coming so the picker's answer is taken as soon as it arrives.
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
     }
 
     /// Writes the project to `path`, indented if the preferences ask for it
@@ -367,6 +505,13 @@ impl ArchiCraftApp {
                 self.ws.doc.saved_to(path.to_owned());
                 self.ws.prefs.add_recent(path);
                 self.save_prefs();
+                // Android: push the staged file to the document the user
+                // chose in the system save picker (no-op for paths that
+                // never went through SAF).
+                #[cfg(target_os = "android")]
+                if let Some(ops) = &self.android_files {
+                    ops.commit(path);
+                }
                 if let Some(session) = &self.session {
                     session.clear();
                 }
@@ -411,11 +556,7 @@ impl ArchiCraftApp {
                 }
             }
             Then::Open(path) => {
-                let path = path.or_else(|| {
-                    rfd::FileDialog::new()
-                        .add_filter(tr!("file-filter-ifcx"), IFCX_EXTENSIONS)
-                        .pick_file()
-                });
+                let path = path.or_else(|| self.pick_open_path());
                 if let Some(path) = path {
                     self.open_path(&path);
                 }
@@ -1092,6 +1233,8 @@ impl eframe::App for ArchiCraftApp {
         self.ws.perf.begin_frame();
         i18n::install(Rc::clone(&self.localizer));
         let ctx = ui.ctx().clone();
+        #[cfg(target_os = "android")]
+        self.poll_android_files(&ctx);
         // Primary+= and Primary+- zoom the active view (UI-001), not the UI
         // scale, which stays with the operating system's display scaling
         // (NFR-PORT-005).
